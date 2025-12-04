@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>PDF Size Compressor</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    * {
+      box-sizing: border-box;
+      font-family: "Consolas", "Fira Code", monospace;
+    }
+    body {
+      margin: 0;
+      padding: 0;
+      background: #000000;
+      color: #00ff7f;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+    }
+    .card {
+      background: #020b02;
+      border-radius: 14px;
+      padding: 18px 18px 16px;
+      max-width: 420px;
+      width: 100%;
+      border: 1px solid #00ff7f;
+      box-shadow: 0 0 18px rgba(0, 255, 127, 0.25);
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.2rem;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+    }
+    .row {
+      margin-bottom: 10px;
+    }
+    label {
+      display: block;
+      font-size: 0.78rem;
+      margin-bottom: 4px;
+    }
+    input[type="file"],
+    input[type="number"],
+    select {
+      width: 100%;
+      font-size: 0.86rem;
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid #00ff7f55;
+      background: #000000;
+      color: #00ff7f;
+      outline: none;
+    }
+    input[type="file"]::-webkit-file-upload-button {
+      border: none;
+      border-radius: 6px;
+      padding: 5px 8px;
+      margin-right: 8px;
+      background: #00ff7f;
+      color: #000000;
+      cursor: pointer;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+    }
+    input[type="number"]::-webkit-inner-spin-button {
+      height: 18px;
+    }
+    button {
+      width: 100%;
+      border: none;
+      border-radius: 999px;
+      padding: 8px 10px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      background: #00ff7f;
+      color: #000000;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      margin-top: 4px;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    #status {
+      margin-top: 10px;
+      font-size: 0.75rem;
+      line-height: 1.4;
+      white-space: pre-line;
+      min-height: 30px;
+    }
+    #downloadLink {
+      display: none;
+      margin-top: 10px;
+      text-decoration: none;
+      font-size: 0.82rem;
+      padding: 7px 10px;
+      border-radius: 999px;
+      background: transparent;
+      border: 1px solid #00ff7f;
+      color: #00ff7f;
+      text-align: center;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+    }
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    input[type="range"] {
+      flex: 1;
+      appearance: none;
+      background: #001500;
+      height: 4px;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      appearance: none;
+      height: 14px;
+      width: 14px;
+      border-radius: 50%;
+      background: #00ff7f;
+      cursor: pointer;
+      box-shadow: 0 0 6px rgba(0, 255, 127, 0.6);
+    }
+    .slider-value {
+      font-size: 0.8rem;
+      width: 44px;
+      text-align: right;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>PDF SIZE COMPRESSOR</h1>
+
+    <div class="row">
+      <label for="pdfFile">PDF file</label>
+      <input type="file" id="pdfFile" accept="application/pdf" />
+    </div>
+
+    <div class="row">
+      <label for="mode">Mode</label>
+      <select id="mode">
+        <option value="target">Target size (KB)</option>
+        <option value="quality">Quality (%)</option>
+      </select>
+    </div>
+
+    <div class="row" id="targetRow">
+      <label for="targetSize">Target size (KB)</label>
+      <input type="number" id="targetSize" min="10" step="10" placeholder="e.g. 500" />
+    </div>
+
+    <div class="row" id="qualityRow" style="display:none;">
+      <label for="qualitySlider">Quality (%)</label>
+      <div class="slider-row">
+        <input type="range" id="qualitySlider" min="10" max="100" value="70" />
+        <span class="slider-value" id="qualityValue">70%</span>
+      </div>
+    </div>
+
+    <button id="compressBtn">Compress</button>
+
+    <div id="status"></div>
+
+    <a id="downloadLink" download="compressed.pdf">Download</a>
+  </div>
+
+  <!-- PDF.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  </script>
+
+  <!-- jsPDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <script>
+    const { jsPDF } = window.jspdf;
+
+    const fileInput = document.getElementById("pdfFile");
+    const modeSelect = document.getElementById("mode");
+    const targetRow = document.getElementById("targetRow");
+    const qualityRow = document.getElementById("qualityRow");
+    const targetInput = document.getElementById("targetSize");
+    const qualitySlider = document.getElementById("qualitySlider");
+    const qualityValue = document.getElementById("qualityValue");
+    const compressBtn = document.getElementById("compressBtn");
+    const statusEl = document.getElementById("status");
+    const downloadLink = document.getElementById("downloadLink");
+
+    function setStatus(text) {
+      statusEl.textContent = text;
+    }
+
+    modeSelect.addEventListener("change", () => {
+      const mode = modeSelect.value;
+      if (mode === "target") {
+        targetRow.style.display = "block";
+        qualityRow.style.display = "none";
+      } else {
+        targetRow.style.display = "none";
+        qualityRow.style.display = "block";
+      }
+      setStatus("");
+      downloadLink.style.display = "none";
+    });
+
+    qualitySlider.addEventListener("input", () => {
+      qualityValue.textContent = qualitySlider.value + "%";
+    });
+
+    function readFileAsArrayBuffer(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => resolve(e.target.result);
+        reader.onerror = (e) => reject(e);
+        reader.readAsArrayBuffer(file);
+      });
+    }
+
+    async function buildPdfFromDoc(pdfDoc, quality, onProgress) {
+      const totalPages = pdfDoc.numPages;
+      let doc = null;
+
+      for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+        if (onProgress) {
+          onProgress(`Rendering page ${pageNum}/${totalPages} | quality ${Math.round(quality * 100)}%`);
+        }
+
+        const page = await pdfDoc.getPage(pageNum);
+        const viewport = page.getViewport({ scale: 1.5 });
+
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d");
+
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+
+        await page.render({
+          canvasContext: context,
+          viewport: viewport,
+        }).promise;
+
+        const imgData = canvas.toDataURL("image/jpeg", quality);
+
+        const pageWidth = viewport.width;
+        const pageHeight = viewport.height;
+
+        if (!doc) {
+          doc = new jsPDF({
+            orientation: pageWidth >= pageHeight ? "l" : "p",
+            unit: "pt",
+            format: [pageWidth, pageHeight],
+          });
+        } else {
+          doc.addPage([pageWidth, pageHeight]);
+        }
+
+        doc.addImage(imgData, "JPEG", 0, 0, pageWidth, pageHeight);
+      }
+
+      const blob = doc.output("blob");
+      return { blob, size: blob.size };
+    }
+
+    async function compressPdfWithTargetSize(file, targetKB) {
+      const targetBytes = targetKB * 1024;
+      const originalSize = file.size;
+
+      setStatus(
+        `Original: ${(originalSize / 1024).toFixed(2)} KB\n` +
+        `Target: ${targetKB} KB`
+      );
+
+      const arrayBuffer = await readFileAsArrayBuffer(file);
+      const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+      const pdfDoc = await loadingTask.promise;
+
+      let low = 0.3;
+      let high = 1.0;
+      const maxAttempts = 5;
+      let bestBlob = null;
+      let bestDiff = Infinity;
+      let bestQuality = null;
+
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        const q = (low + high) / 2;
+
+        setStatus(
+          `Mode: Target size\n` +
+          `Attempt ${attempt}/${maxAttempts}\n` +
+          `Trying quality: ${(q * 100).toFixed(0)}%`
+        );
+
+        const { blob, size } = await buildPdfFromDoc(pdfDoc, q, (msg) => setStatus(msg));
+        const diff = Math.abs(size - targetBytes);
+
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestBlob = blob;
+          bestQuality = q;
+        }
+
+        setStatus(
+          `Mode: Target size\n` +
+          `Attempt ${attempt}/${maxAttempts}\n` +
+          `Current size: ${(size / 1024).toFixed(2)} KB\n` +
+          `Target: ${targetKB} KB\n` +
+          `Quality: ${(q * 100).toFixed(0)}%`
+        );
+
+        if (targetBytes > 0 && diff / targetBytes < 0.05) {
+          break;
+        }
+
+        if (size > targetBytes) {
+          high = q;
+        } else {
+          low = q;
+        }
+      }
+
+      pdfDoc.cleanup();
+
+      if (!bestBlob) {
+        throw new Error("Compression failed");
+      }
+
+      setStatus(
+        `Done.\n` +
+        `Final quality: ${(bestQuality * 100).toFixed(0)}%\n` +
+        `Final size: ${(bestBlob.size / 1024).toFixed(2)} KB`
+      );
+
+      return bestBlob;
+    }
+
+    async function compressPdfWithQuality(file, qualityPercent) {
+      const quality = qualityPercent / 100;
+      const originalSize = file.size;
+
+      setStatus(
+        `Mode: Quality\n` +
+        `Original: ${(originalSize / 1024).toFixed(2)} KB\n` +
+        `Quality: ${qualityPercent}%`
+      );
+
+      const arrayBuffer = await readFileAsArrayBuffer(file);
+      const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+      const pdfDoc = await loadingTask.promise;
+
+      const { blob, size } = await buildPdfFromDoc(pdfDoc, quality, (msg) => setStatus(msg));
+      pdfDoc.cleanup();
+
+      setStatus(
+        `Mode: Quality\n` +
+        `Quality: ${qualityPercent}%\n` +
+        `Result size: ${(size / 1024).toFixed(2)} KB`
+      );
+
+      return blob;
+    }
+
+    compressBtn.addEventListener("click", async () => {
+      const file = fileInput.files[0];
+      const mode = modeSelect.value;
+
+      downloadLink.style.display = "none";
+      downloadLink.href = "#";
+
+      if (!file) {
+        setStatus("Please select a PDF file.");
+        return;
+      }
+
+      if (mode === "target") {
+        const targetKB = parseInt(targetInput.value, 10);
+        if (!targetKB || targetKB <= 0) {
+          setStatus("Please enter a valid target size (KB).");
+          return;
+        }
+      }
+
+      compressBtn.disabled = true;
+      setStatus("Working...");
+
+      try {
+        let blob;
+        if (mode === "target") {
+          const targetKB = parseInt(targetInput.value, 10);
+          blob = await compressPdfWithTargetSize(file, targetKB);
+        } else {
+          const qualityPercent = parseInt(qualitySlider.value, 10);
+          blob = await compressPdfWithQuality(file, qualityPercent);
+        }
+
+        const url = URL.createObjectURL(blob);
+        downloadLink.href = url;
+        const nameBase = file.name.replace(/\.pdf$/i, "");
+        downloadLink.download =
+          mode === "target"
+            ? `${nameBase}_compressed.pdf`
+            : `${nameBase}_q${qualitySlider.value}.pdf`;
+        downloadLink.style.display = "block";
+        setStatus(statusEl.textContent + "\n\nClick DOWNLOAD to save the file.");
+      } catch (err) {
+        console.error(err);
+        setStatus("Error: " + (err.message || "Unknown error."));
+      } finally {
+        compressBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
